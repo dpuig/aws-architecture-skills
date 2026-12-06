@@ -187,13 +187,21 @@ elif ! have conftest; then
   finding 2 "*" skipped "conftest not installed"
 else
   CONFTEST_OUT="${OUT_DIR}/conftest.json"
+  # Tier-scoped policies (ZD-DEG-009) read data.criticality; without it they
+  # assume tier 0.
+  CONFTEST_DATA="${OUT_DIR}/conftest-data.json"
+  python3 -c 'import json,sys; print(json.dumps({"criticality": int(sys.argv[1])}))' "${TIER}" > "${CONFTEST_DATA}"
   conftest test "${PLAN_JSON}" $(printf -- '--policy %s ' "${POLICY_DIRS[@]}") \
-    --output json > "${CONFTEST_OUT}" 2>/dev/null
+    --data "${CONFTEST_DATA}" --output json > "${CONFTEST_OUT}" 2>/dev/null
   python3 - "${CONFTEST_OUT}" >> "${FINDINGS}" <<'PY'
 import json, re, sys
 try:
     results = json.load(open(sys.argv[1]))
 except Exception:
+    # Unparseable output means conftest did not run cleanly. Reporting nothing
+    # here would read as "no violations", so it is a skip, and it blocks.
+    print(json.dumps({"stage": "2", "control_id": "*", "state": "skipped",
+                      "detail": "conftest output unreadable; policies unverified"}))
     sys.exit(0)
 # Control ID is recovered from the rule's namespace or message. Policy files are
 # named per control (zt-net-014.rego), so the mapping is 1:1 by construction.

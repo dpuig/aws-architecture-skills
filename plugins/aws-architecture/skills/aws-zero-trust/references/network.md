@@ -80,8 +80,12 @@ inspection policy enforceable instead of per-VPC and drifting.
 
 - Egress routed through a shared inspection VPC via Transit Gateway.
 - AWS Network Firewall or a Gateway Load Balancer appliance in the path.
-- Workload VPCs have no internet gateway of their own; NAT gateways live only
-  in the egress VPC.
+- Workload VPCs route no traffic through an internet gateway of their own; NAT
+  gateways live only in the egress VPC.
+- An internet gateway that no route targets carries no traffic and is not a
+  violation. CloudFront VPC origins (the origin protection ZT-NET-014
+  recommends) require exactly that: an IGW attached, with no route to it. The
+  check counts any gateway route or NAT gateway in the plan as routing it.
 
 **Exception:** latency-sensitive workload with a documented throughput
 requirement → requires ZT-NET-012 applied at the workload VPC.

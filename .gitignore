@@ -27,3 +27,6 @@ placeholder.zip
 
 # Packaged marketplace listings — build with packaging/agensi/build.sh
 dist/
+
+# macOS Finder metadata
+.DS_Store

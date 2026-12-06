@@ -16,3 +16,9 @@ resources contains r if {
 }
 
 of_type(t) := [r | some r in resources; r.type == t]
+
+# Workload criticality, from conftest --data (validate.sh writes it). Absent or
+# malformed means 0: the strictest tier, so a missing input cannot relax a check.
+workload_criticality := data.criticality if {
+	is_number(data.criticality)
+} else := 0

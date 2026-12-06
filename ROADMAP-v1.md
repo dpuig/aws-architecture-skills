@@ -51,8 +51,9 @@ clean path is untested and "validated" is an unearned word.
 
 - [ ] Instantiate both Terraform modules in a fixture plan (exercise `count`,
       `for_each`, `validation` blocks, the `ecs-canary` N-1 arithmetic)
-- [ ] Fixture with child modules — the cross-module path in `render_diagram.py`
-      is unexercised
+- [x] Fixture with child modules — the cross-module path in `render_diagram.py`
+      is unexercised. Done 2026-12-06 (`child-modules` fixture); the path was
+      broken, not just untested — see VERIFICATION.md
 - [ ] Feed generated Mermaid to a real renderer (`@mermaid-js/mermaid-cli`) in CI
 - [ ] Retrieval at realistic corpus size; tune BM25 `K1`/`B` or document defaults
 

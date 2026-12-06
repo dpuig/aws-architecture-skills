@@ -25,9 +25,21 @@ resource "aws_vpc" "main" {
   cidr_block = "10.0.0.0/16"
 }
 
-# ZT-NET-003: internet gateway in a workload VPC, not tagged Tier=egress
+# ZT-NET-003: internet gateway in a workload VPC, not tagged Tier=egress, with
+# a default route to it. The route is what makes it an egress path; an
+# unrouted IGW (CloudFront VPC origins) is exercised by fixtures/igw-unrouted.
 resource "aws_internet_gateway" "igw" {
   vpc_id = aws_vpc.main.id
+}
+
+resource "aws_route_table" "app" {
+  vpc_id = aws_vpc.main.id
+}
+
+resource "aws_route" "default" {
+  route_table_id         = aws_route_table.app.id
+  destination_cidr_block = "0.0.0.0/0"
+  gateway_id             = aws_internet_gateway.igw.id
 }
 
 # ZT-NET-015: auto-assigns public IPs outside an edge tier

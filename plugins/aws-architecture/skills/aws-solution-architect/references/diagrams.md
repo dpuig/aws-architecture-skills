@@ -67,8 +67,12 @@ deliverable that otherwise refuses unverified claims:
    diagram will be believed for years.
 4. **Empty is a valid rendering.** A subnet with nothing in it renders as
    declared-and-empty, visually distinct from an occupied one.
-5. **Cross-module references that do not resolve are counted, not drawn.** An
-   edge to a node that is not on the diagram is a line pointing at nothing.
+5. **Module boundaries are followed, not guessed across.** References inside a
+   module, `var.*` inputs and module outputs are rewritten to absolute plan
+   addresses. A reference that narrows an output to one key cannot be resolved
+   from the plan, so that resource renders as placement unknown rather than
+   spanning the collection. References that still do not resolve are counted,
+   not drawn: an edge to a node that is not on the diagram points at nothing.
 6. **Every diagram carries its provenance footer** — resource count, unplaced
    count, unresolved reference count, and whether the Region is a placeholder.
 

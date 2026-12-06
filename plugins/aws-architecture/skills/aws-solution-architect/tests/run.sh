@@ -374,6 +374,57 @@ PY
     "$(grep -c 'outside this plan' "${MI}" | awk '{print ($1==0)?"yes":"no"}')" yes
 fi
 
+# Child modules: every placement crosses a module boundary. See the fixture
+# header for why each case matters.
+expect_state child-modules 1
+CM="${WORK}/child-modules/architecture.txt"
+CMM="${WORK}/child-modules/architecture.mmd"
+if [[ -s "${CM}" ]]; then
+  check "module subnets inside VPC" \
+    "$(grep -c 'no VPC in plan' "${CM}" | awk '{print ($1==0)?"yes":"no"}')" yes
+  check "module subnet drawn" \
+    "$(grep -c 'subnet module.net\["data"\].aws_subnet.this\["b"\]' "${CM}" | awk '{print ($1>0)?"yes":"no"}')" yes
+  check "LB via module output spans" \
+    "$(grep -A1 'spans AZs eu-west-1a, eu-west-1b' "${CM}" | grep -c 'aws_lb.app' | awk '{print ($1>0)?"yes":"no"}')" yes
+  # The honesty case: one key of a module output cannot be resolved from the
+  # plan, so the instance must not be drawn as spanning both AZs.
+  check "narrowed output unplaced" \
+    "$(python3 - "${CM}" <<'PY'
+import sys
+body = open(sys.argv[1]).read()
+unknown = body.split("Placement unknown at plan time", 1)[-1].split("References", 1)[0]
+spans = body.split("spans AZs", 1)[-1].split("VPC-scoped", 1)[0] if "spans AZs" in body else ""
+print("unknown" if "aws_instance.pinned" in unknown and "aws_instance.pinned" not in spans else "misplaced")
+PY
+)" unknown
+  check "each.key index unplaced" \
+    "$(python3 - "${CM}" <<'PY2'
+import sys
+body = open(sys.argv[1]).read()
+unknown = body.split("Placement unknown at plan time", 1)[-1].split("References", 1)[0]
+assoc = 'module.net["app"].aws_route_table_association.this["a"]'
+print("unknown" if assoc in unknown and body.count(assoc) == 1 else "misplaced")
+PY2
+)" unknown
+  check "edge into for_each module" \
+    "$(grep -c 'app_from_edge  --security_group_id-->  module.net\["app"\].aws_security_group.this' "${CM}" | awk '{print ($1>0)?"yes":"no"}')" yes
+  check "edge into single module" \
+    "$(grep -c 'aws_lb.app  --security_groups-->  module.edge.aws_security_group.this' "${CM}" | awk '{print ($1>0)?"yes":"no"}')" yes
+  check "no phantom outside-plan refs" \
+    "$(grep -c 'outside this plan' "${CM}" | awk '{print ($1==0)?"yes":"no"}')" yes
+fi
+if [[ -s "${CMM}" ]]; then
+  check "module mermaid balanced" \
+    "$(python3 - "${CMM}" <<'PY'
+import sys
+body = open(sys.argv[1]).read().splitlines()
+opens = sum(1 for l in body if l.strip().startswith("subgraph "))
+closes = sum(1 for l in body if l.strip() == "end")
+print("balanced" if opens == closes and opens > 0 else f"open={opens} close={closes}")
+PY
+)" balanced
+fi
+
 # A placeholder Region must never render as a bare Region name in the diagram.
 PH_TXT="${WORK}/tier0-region-placeholder/architecture.txt"
 if [[ -s "${PH_TXT}" ]]; then

@@ -45,6 +45,23 @@ for cid in ZD-TOP-011 ZD-DEP-003 ZD-DAT-003 ZD-DAT-004 ZD-DEG-009; do
   fi
 done
 
+# ZD-DEG-009 applies at criticality 0 only. The tier arrives as conftest data;
+# with none, the policy must assume 0 and stay strict.
+echo "── ZD-DEG-009 is tier-scoped"
+for crit in 0 1; do
+  printf '{"criticality": %s}\n' "${crit}" > "${WORK}/crit-${crit}.json"
+  got=$(conftest test "${WORK}/plan.json" --policy "${POLICIES}" \
+    --data "${WORK}/crit-${crit}.json" 2>&1 | grep -c "ZD-DEG-009:" | awk '{print ($1>0)?"fires":"silent"}')
+  want=$([[ "${crit}" == 0 ]] && echo fires || echo silent)
+  if [[ "${got}" == "${want}" ]]; then
+    printf '   ok    %-18s %s\n' "tier ${crit}" "${got}"
+  else
+    printf '   FAIL  %-18s got %s, want %s\n' "tier ${crit}" "${got}" "${want}"
+    FAILURES=$((FAILURES + 1))
+  fi
+done
+# (No --data at all is the "Stage 2 policies fire" check above: it must fire.)
+
 # ZD-TOP-011 carries three separate rules; a regression in any one of them is
 # invisible if only the control ID is asserted.
 echo "── ZD-TOP-011 sub-rules"
