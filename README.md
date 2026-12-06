@@ -13,8 +13,9 @@ could not verify**.
 >
 > Tags are checkpoints, not releases. `v0.2.0` marks a coherent state of the
 > work; it does not assert that the catalog is reviewed. The plugin version and
-> `CATALOG_VERSION` are deliberately separate — the catalog is still at 0.1.0
-> because no control has changed since it was written.
+> `CATALOG_VERSION` are deliberately separate. The catalog is at 0.1.1: the
+> scope of two controls changed (ZT-NET-003 now covers only a routed internet
+> gateway; ZD-DEG-009 applies only at tier 0), and no control was added or removed.
 
 Not affiliated with, endorsed by, or sponsored by Amazon Web Services.
 See [NOTICE](NOTICE).
