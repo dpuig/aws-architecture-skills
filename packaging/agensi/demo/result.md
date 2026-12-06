@@ -3,7 +3,7 @@
 ## 1. Header
 
 ```
-Catalog version:        0.1.0 (pre-review: no control has human sign-off)
+Catalog version:        0.1.1 (pre-review: no control has human sign-off)
 Generated:              2026-12-06
 Criticality tier:       1
 Region:                 us-east-1
