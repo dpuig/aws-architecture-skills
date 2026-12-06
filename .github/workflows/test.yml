@@ -69,8 +69,10 @@ jobs:
           KB_ROOT="$KB" python3 "$S" "ZT-NET-014" | grep -q 'kb://net/t.md'
           KB_ROOT="$KB" python3 "$S" "0.0.0.0/0"  | grep -q 'kb://net/t.md'
           # No corpus must exit 2, so the skill marks claims UNGROUNDED rather
-          # than answering from model recall.
-          KB_ROOT=/nonexistent python3 "$S" --status; test $? -eq 2
+          # than answering from model recall. Actions runs `bash -e`, so the
+          # expected non-zero exit must be captured, not left to abort the step.
+          rc=0; KB_ROOT=/nonexistent python3 "$S" --status >/dev/null || rc=$?
+          test "$rc" -eq 2
 
       - name: Catalog version is single-sourced
         run: |
