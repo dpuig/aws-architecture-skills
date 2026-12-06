@@ -7,11 +7,11 @@ supportable" line in that ledger. Ordered by what most undermines trust today.
 Plugin version and `CATALOG_VERSION` stay separate: the catalog moves to 1.0.0
 only when Phase 2 is done, regardless of the plugin version.
 
-## Phase 0 — Distribution (now, v0.2.x)
+## Phase 0 — Distribution (now, v0.x)
 
-- [ ] Commit `packaging/agensi/` and the `dist/` ignore rule
-- [ ] `packaging/agensi/build.sh` → upload `dist/aws-architecture-0.2.0.zip` to Agensi as a **free preview** listing linking back to this repo
-- [ ] Confirm the GitHub Actions `tests` workflow has actually run green (VERIFICATION.md still says it never ran)
+- [x] Commit `packaging/agensi/` and the `dist/` ignore rule
+- [ ] `packaging/agensi/build.sh` → upload `dist/aws-architecture-<version>.zip` to Agensi as a **free preview** listing linking back to this repo
+- [x] Confirm the GitHub Actions `tests` workflow has actually run green. Green on PRs #1–#3, 2026-12-06
 - [ ] Verify install from the GitHub remote: `/plugin marketplace add dpuig/aws-architecture-skills` (only a local-directory source has been tested)
 - [x] Fix preflight install hint: Homebrew core no longer ships Terraform — use `brew install hashicorp/tap/terraform`
 

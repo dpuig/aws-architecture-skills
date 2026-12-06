@@ -2,8 +2,9 @@
 
 What in this repository has actually been checked, and what has not.
 
-Generated 2026-08-15 by measurement, not recollection. Stage 5 rows
-re-measured 2026-12-06. Re-measure before relying on it; the commands are given
+Generated 2026-08-15 by measurement, not recollection. Re-measured for v0.3.0
+on 2026-12-06: control, policy and rule counts, policy coverage, Stage 5, the
+`tier0-compliant` run, CI and the Terraform modules. Re-measure before relying on it; the commands are given
 so you can.
 
 **This file exists because the catalogs are meant to be defensible in review.
@@ -52,9 +53,12 @@ Claude Code version does not support"). Isolated by bisecting the two fields on
 throwaway copies — the `./`-prefixed path is what matters, `pluginRoot` is
 ignored. `marketplace.json` now uses `"source": "./plugins/aws-architecture"`.
 
-**Still not verified:** the CI workflow has never run — it is written against
-GitHub Actions and has not executed anywhere. Install has only been exercised
-from a local directory source, not from a GitHub remote.
+**CI: verified 2026-12-06.** The GitHub Actions `tests` workflow ran green on
+PRs #1–#3. It had been failing on `main` since it was added: the retrieval smoke
+test ran under `bash -e` and aborted on its own expected exit 2 (fixed in #1).
+
+**Still not verified:** install has only been exercised from a local directory
+source, not from a GitHub remote.
 
 ## Diagrams and Region placeholder (added 2026-08-16)
 
@@ -223,6 +227,8 @@ of its rules fired, not all of them. Measured:
 | `zt-dat-002` DynamoDB and non-RDS stores | ✅ |
 | `zd-top-011` all three sub-rules | ✅ explicitly asserted |
 | `zt-idn-006` single-statement (non-array) policy document | ❌ untested branch |
+| `zt-net-003` routed via `aws_route`; via a NAT gateway; unrouted IGW stays silent | ✅ explicitly asserted |
+| `zt-net-003` inline `route` block on `aws_route_table` | ❌ untested branch |
 
 **Roughly 6 of 29 rules have never executed against real plan JSON.** They
 compile, and two rules in this repository already shipped compiling-but-never-
@@ -304,12 +310,20 @@ AWS_CONFIG_FILE=/dev/null AWS_SHARED_CREDENTIALS_FILE=/dev/null \
 Two modules, both pass `terraform validate` against the real AWS provider
 schema — so resource types and argument names are correct.
 
-Neither has been **instantiated**. No plan has ever been generated with these
-modules called and variables supplied, which means:
+**Both have been instantiated once, 2026-12-06,** in the Agensi demo
+(`packaging/agensi/demo/terraform`): `private-tier` three times through
+`for_each`, `ecs-canary` once at criticality 1. The plan succeeds and passes
+conftest. No test suite asserts on that plan; it is a demo, not a fixture.
 
-- `count` / `for_each` / `dynamic` branches are unexercised.
-- `validation` blocks on variables have never been triggered.
-- The N-1 capacity arithmetic in `ecs-canary` has never produced a number.
+What that run did **not** exercise:
+
+- The tier-0 branches of `ecs-canary`: the N-1 capacity arithmetic (at tier 1,
+  `desired_count` is `baseline_count`, here 2) and the `target_group_health`
+  block.
+- The `private-tier` egress prefix-list rule (`count` is 0 when no prefix list
+  is given).
+- Any `validation` block rejecting a bad value. Valid values passed through them;
+  none has been seen to fail.
 
 ---
 
