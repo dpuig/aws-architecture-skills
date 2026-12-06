@@ -121,7 +121,10 @@ absent from the Terraform — on-prem, SaaS, an existing TGW — belongs in a
 separate diagram labelled as hand-drawn.
 
 **5. Validate and repair.**
-Run `scripts/validate.sh`. It emits JSON keyed by control ID.
+Draft the deliverable's §5 control coverage matrix and §6 controls-not-applied
+table first, then run `scripts/validate.sh <dir> --tier N --matrix <deliverable.md>`.
+It emits JSON keyed by control ID. Without `--matrix`, Stage 5 cannot check
+completeness and blocks the gate.
 Fix every failure and re-run until clean. The stop condition is objective: the
 validator exits 0. Do not stop because the design looks right.
 If a control cannot be satisfied, it becomes `waived` with a recorded exception
@@ -130,9 +133,10 @@ If repair iterations exceed 5, stop and report. A rising repair count signals
 contradictions in the catalog, not a stubborn design.
 
 **6. Emit the deliverable.**
-Follow `references/output-contract.md` exactly. Machine-check completeness:
-every `required` control for the declared tier is `satisfied`, `waived`, or
-`failed`. No silent omissions.
+Follow `references/output-contract.md` exactly. Completeness is machine-checked
+by validator Stage 5: every mandatory control for the declared tier is
+`satisfied`, `waived`, or `failed`, or excluded in §6 with a legitimate reason.
+No silent omissions.
 
 ## Grounding rules
 

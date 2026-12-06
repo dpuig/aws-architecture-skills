@@ -15,8 +15,9 @@ description: >
 > **Preview release (v0.2.0, pre-review).** The control catalog has not had
 > human sign-off, and about half its controls cite AWS pages whose full text was
 > not re-checked during authoring. Validator Stage 3 (IAM Access Analyzer) has
-> never run and Stage 5 (output-contract completeness) is not implemented, so
-> **the validator cannot currently return a clean exit.** Treat output as a
+> never run, so **the validator has never returned a clean exit on any input.**
+> Stage 5 checks that every mandatory control is resolved in the coverage
+> matrix; it does not check that a claimed `satisfied` is true. Treat output as a
 > well-grounded draft for human review, never as a compliance attestation.
 > Read `VERIFICATION.md` in this folder for the full, measured account.
 >
@@ -48,10 +49,11 @@ All paths below are relative to the folder containing this file.
    the domain catalogs from `skills/aws-zero-trust/` and
    `skills/aws-zero-downtime/` on demand — read only the domain files the
    brief touches.
-3. Validate with
-   `bash skills/aws-solution-architect/scripts/validate.sh <terraform-dir> --tier <0-3>`.
+3. Draft the deliverable's control coverage matrix (§5) and controls-not-applied
+   table (§6), then validate with
+   `bash skills/aws-solution-architect/scripts/validate.sh <terraform-dir> --tier <0-2> --matrix <deliverable.md>`.
    It emits JSON keyed by control ID; repair and re-run until clean or until
-   5 iterations, then report.
+   5 iterations, then report. Without `--matrix`, Stage 5 blocks the gate.
 
 ## What the user needs installed locally
 

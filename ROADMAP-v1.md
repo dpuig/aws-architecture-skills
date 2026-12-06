@@ -13,16 +13,19 @@ only when Phase 2 is done, regardless of the plugin version.
 - [ ] `packaging/agensi/build.sh` → upload `dist/aws-architecture-0.2.0.zip` to Agensi as a **free preview** listing linking back to this repo
 - [ ] Confirm the GitHub Actions `tests` workflow has actually run green (VERIFICATION.md still says it never ran)
 - [ ] Verify install from the GitHub remote: `/plugin marketplace add dpuig/aws-architecture-skills` (only a local-directory source has been tested)
-- [ ] Fix preflight install hint: Homebrew core no longer ships Terraform — use `brew install hashicorp/tap/terraform`
+- [x] Fix preflight install hint: Homebrew core no longer ships Terraform — use `brew install hashicorp/tap/terraform`
 
 ## Phase 1 — Make the gate able to pass (blocks v1.0)
 
 The validator has **never returned exit 0 on any input.** Until it can, the
 clean path is untested and "validated" is an unearned word.
 
-- [ ] **Stage 5 — output-contract completeness.** Implement the check in
+- [x] **Stage 5 — output-contract completeness.** Implement the check in
       `output-contract.md`: every `required` control for the tier resolves to
       `satisfied | waived | failed`; any missing ID fails the gate. Red/green tests.
+      Done 2026-12-06 (`check_contract.py`, `--matrix`). Follow-ups: match waivers
+      to catalog `exceptions` entries; tier-0 "must be resolved" for `recommended`
+      controls; schema well-formedness rules — see VERIFICATION.md.
 - [ ] **Stage 3 — IAM Access Analyzer.** Execute the embedded Python for the first
       time against a sandbox account (read-only `ValidatePolicy` /
       `CheckNoNewAccess` — no apply). Record results in VERIFICATION.md.

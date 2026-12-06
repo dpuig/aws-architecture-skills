@@ -162,6 +162,24 @@ reasons; anything else is a gap, not an exclusion:
 This section is what makes that possible, and it is the section a reviewer will
 read most carefully.
 
+### How Stage 5 reads §5 and §6
+
+`validate.sh --matrix <deliverable.md>` runs `scripts/check_contract.py`. Tables
+are found by section heading and columns by header name (`Control`, `State`,
+`Evidence`; `Control`, `Reason`). For each control the catalog makes mandatory
+at the tier (`required`, criticality listed, tier 0 or 1):
+
+- §5 `satisfied`, `waived` or `failed` resolves it. `failed` still fails the
+  deliverable. `recommended` and `skipped` do not resolve it.
+- §6 resolves it only for `applies_when` not met, or out of scope per brief.
+  "Below criticality threshold" is rejected: the catalog says it applies.
+- `waived` must name, in its evidence, a compensating control that is itself
+  `satisfied` in §5.
+- Absent, listed twice, listed in both tables, or an ID the catalog does not
+  define → `failed`.
+- `satisfied` where the validator's own findings say `failed` or `skipped` →
+  `failed`, for any row.
+
 ## 7. Validation report
 
 The validator's JSON, summarized:

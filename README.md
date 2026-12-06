@@ -141,7 +141,7 @@ when a required tool is absent.
 ## The validator
 
 ```sh
-skills/aws-solution-architect/scripts/validate.sh <terraform-dir> --tier 0
+skills/aws-solution-architect/scripts/validate.sh <terraform-dir> --tier 0 --matrix deliverable.md
 ```
 
 | Stage | What it does | State |
@@ -151,7 +151,7 @@ skills/aws-solution-architect/scripts/validate.sh <terraform-dir> --tier 0
 | 2 | Conftest/OPA against 17 policies; Checkov; Trivy | working (OPA); Checkov/Trivy untested |
 | 3 | IAM Access Analyzer custom policy checks | **never executed** |
 | 4 | Tier-aware zero-downtime invariants | working |
-| 5 | Output-contract completeness | **not implemented** |
+| 5 | Output-contract completeness (every mandatory control resolved in the matrix) | working; needs `--matrix` |
 
 Emits JSON keyed by control ID so a repair loop can act on it.
 
