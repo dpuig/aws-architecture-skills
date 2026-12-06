@@ -3,7 +3,11 @@
 # Deterministic validation gate. Staged, fails fast between stages.
 #
 #   validate.sh [terraform-dir] [--out DIR] [--catalog FILE] [--tier N]
+#                               [--matrix DELIVERABLE.md]
 #                               [--allow-region-placeholder]
+#
+# --matrix is the deliverable (output-contract.md §5 and §6). Without it Stage 5
+# cannot run and blocks the gate. --catalog overrides the two catalog indexes.
 #
 # Emits JSON keyed by control ID to <out>/validation.json so the repair loop in
 # SKILL.md step 5 can act on it.
@@ -30,6 +34,7 @@ TF_DIR="${1:-.}"
 [[ "${TF_DIR}" == --* ]] && TF_DIR="."
 OUT_DIR="artifacts"
 CATALOG=""
+MATRIX=""
 TIER="0"
 ALLOW_REGION_PLACEHOLDER=0
 
@@ -38,6 +43,7 @@ while [[ $# -gt 0 ]]; do
     --out)     OUT_DIR="$2"; shift 2 ;;
     --catalog) CATALOG="$2"; shift 2 ;;
     --tier)    TIER="$2";    shift 2 ;;
+    --matrix)  MATRIX="$2";  shift 2 ;;
     --allow-region-placeholder) ALLOW_REGION_PLACEHOLDER=1; shift ;;
     *)         shift ;;
   esac
@@ -385,19 +391,45 @@ stage_result 4 PASS ""
 # ---------------------------------------------------------------------------
 log "Stage 5  Output contract"
 
-# NOT IMPLEMENTED. Asserting coverage completeness requires parsing the control
-# catalog, resolving applies_when against the brief, and diffing the required
-# set against the matrix — none of which exists yet.
+# Every control the catalog makes mandatory for --tier must be resolved in the
+# deliverable's coverage matrix (satisfied | waived | failed) or legitimately
+# excluded in its not-applied list. Rules live in check_contract.py; the
+# pseudo-control CONTRACT-COMPLETENESS carries the stage verdict.
 #
-# This stage reports SKIP unconditionally and is counted as a degradation, so a
-# run can never be reported clean on the strength of a check that does not
-# exist. Do not add a PASS branch here until the comparison is actually written.
-if [[ -n "${CATALOG}" ]]; then
-  stage_result 5 SKIP "coverage completeness NOT IMPLEMENTED (catalog supplied but unused)"
+# Fail closed: no matrix, an unreadable catalog, or a crash in the checker is
+# `skipped`, which blocks. `applies_when` itself is prose judged at intake and
+# is not re-evaluated here — only whether each exclusion names a legal reason.
+CONTRACT_PY="${SCRIPT_DIR}/check_contract.py"
+
+if [[ -z "${MATRIX}" ]]; then
+  stage_result 5 SKIP "no --matrix supplied — coverage completeness unverified"
+  finding 5 "CONTRACT-COMPLETENESS" skipped \
+    "no deliverable supplied (--matrix); coverage completeness is unverified"
 else
-  stage_result 5 SKIP "coverage completeness NOT IMPLEMENTED (no catalog supplied)"
+  CONTRACT_ARGS=(--matrix "${MATRIX}" --tier "${TIER}" --findings "${FINDINGS}")
+  [[ -n "${CATALOG}" ]] && CONTRACT_ARGS+=(--catalog "${CATALOG}")
+  CONTRACT_OUT="$(python3 "${CONTRACT_PY}" "${CONTRACT_ARGS[@]}")"
+  if [[ $? -ne 0 ]]; then
+    stage_result 5 SKIP "check_contract.py errored — completeness unverified"
+    finding 5 "CONTRACT-COMPLETENESS" skipped "check_contract.py exited non-zero"
+  else
+    [[ -n "${CONTRACT_OUT}" ]] && printf '%s\n' "${CONTRACT_OUT}" >> "${FINDINGS}"
+    VERDICT="$(printf '%s\n' "${CONTRACT_OUT}" | python3 -c '
+import json, sys
+v = [json.loads(l) for l in sys.stdin if l.strip()]
+v = [f for f in v if f["control_id"] == "CONTRACT-COMPLETENESS"]
+print(v[-1]["state"] + "\t" + v[-1]["detail"] if v else "skipped\tno verdict emitted")')"
+    TAB=$'\t'
+    case "${VERDICT%%${TAB}*}" in
+      satisfied) stage_result 5 PASS "${VERDICT#*${TAB}}" ;;
+      failed)    stage_result 5 FAIL "${VERDICT#*${TAB}}" ;;
+      *)         stage_result 5 SKIP "${VERDICT#*${TAB}}" ;;
+    esac
+    if [[ "${VERDICT#*${TAB}}" == "no verdict emitted" ]]; then
+      finding 5 "CONTRACT-COMPLETENESS" skipped "check_contract.py emitted no verdict"
+    fi
+  fi
 fi
-finding 5 "*" skipped "Stage 5 not implemented: coverage completeness is never verified"
 
 # ---------------------------------------------------------------------------
 # Report

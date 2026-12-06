@@ -27,7 +27,7 @@ RED=$'\033[31m'; GRN=$'\033[32m'; YEL=$'\033[33m'; OFF=$'\033[0m'
 # bin | kind | why it matters | how to install
 TOOLS=(
   "python3|required|report assembly and retrieval (kb_search.py)|system package manager"
-  "terraform|required|validator Stage 1: syntax, plan, and plan.json|brew install terraform  |  https://developer.hashicorp.com/terraform/install"
+  "terraform|required|validator Stage 1: syntax, plan, and plan.json|brew install hashicorp/tap/terraform  |  https://developer.hashicorp.com/terraform/install"
   "conftest|required|validator Stage 2: the 17 OPA policies|brew install conftest   |  https://www.conftest.dev/install/"
   "checkov|optional|validator Stage 2: broad baseline coverage|pip install checkov"
   "trivy|optional|validator Stage 2: misconfiguration scanning|brew install trivy"

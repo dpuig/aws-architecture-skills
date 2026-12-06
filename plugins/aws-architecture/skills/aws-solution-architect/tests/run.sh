@@ -84,13 +84,15 @@ expect_state tier0-violating 1 \
 # when the optional toolchain (conftest, aws CLI) is absent: unverified is not
 # passed. Install conftest and configure credentials for a true exit 0.
 # It states a Region explicitly, so INTAKE-REGION must be satisfied.
+# No --matrix is passed, so Stage 5 has nothing to check and must block.
 expect_state tier0-compliant 1 \
   ZD-TOP-001:satisfied \
   ZD-TOP-004:satisfied \
   ZD-DAT-002:satisfied \
   ZD-DEG-001:satisfied \
   ZD-DEP-002:satisfied \
-  INTAKE-REGION:satisfied
+  INTAKE-REGION:satisfied \
+  CONTRACT-COMPLETENESS:skipped
 
 # Region placeholder. Every zero-downtime invariant still passes — the fixture is
 # the compliant one with the Region removed — so INTAKE-REGION is provably the
@@ -109,6 +111,172 @@ expect_state tier0-region-placeholder 1 \
 VALIDATE_ARGS=(--allow-region-placeholder)
 expect_state tier0-region-placeholder 1 \
   INTAKE-REGION:recommended
+
+# ---------------------------------------------------------------------------
+# Stage 5 — output-contract completeness
+# ---------------------------------------------------------------------------
+# Every variant below is derived from one complete matrix by a single edit, and
+# each asserts that exactly the edited control flips. A check that fails
+# everything would pass a bare "it failed" test; counting the blocking findings
+# is what proves the check is specific.
+CONTRACT="${SCRIPT_DIR}/../scripts/check_contract.py"
+COMPLETE="${SCRIPT_DIR}/contract/tier0-complete.md"
+CW="${WORK}/contract"
+mkdir -p "${CW}"
+: > "${CW}/no-findings.jsonl"
+
+# variant <name> <python-expression over `t`, the fixture text>
+variant() {
+  python3 - "${COMPLETE}" "${CW}/$1.md" "$2" <<'PY'
+import sys
+src, dst, expr = sys.argv[1:4]
+t = open(src).read()
+new = eval(expr)
+assert new != t, "variant edit matched nothing — the test would prove nothing"
+open(dst, "w").write(new)
+PY
+}
+
+# contract <matrix> <findings> <tier> <control:state> ... [blocking=N]
+# Runs check_contract.py alone and reduces its findings worst-state-wins, the
+# same way the validator's report does.
+contract() {
+  local matrix="$1" findings="$2" tier="$3"; shift 3
+  echo "── contract $(basename "${matrix}") tier ${tier}"
+  python3 "${CONTRACT}" --matrix "${matrix}" --tier "${tier}" \
+    --findings "${findings}" > "${CW}/out.jsonl" 2>/dev/null
+  local rc=$?
+  check "exit" "${rc}" 0
+  for pair in "$@"; do
+    local cid="${pair%%:*}" want="${pair#*:}" got
+    if [[ "${cid}" == blocking=* ]]; then
+      cid="blocking"; want="${pair#blocking=}"
+    fi
+    got=$(python3 - "${CW}/out.jsonl" "${cid}" <<'PY'
+import json, sys
+RANK = {"failed": 4, "skipped": 3, "recommended": 2, "waived": 1,
+        "satisfied": 0, "not_applicable": -1}
+state = {}
+for line in open(sys.argv[1]):
+    f = json.loads(line)
+    s = f["state"]
+    if f["control_id"] not in state or RANK[s] > RANK[state[f["control_id"]]]:
+        state[f["control_id"]] = s
+if sys.argv[2] == "blocking":
+    print(sum(1 for c, s in state.items()
+              if s in ("failed", "skipped") and c != "CONTRACT-COMPLETENESS"))
+else:
+    print(state.get(sys.argv[2], "ABSENT"))
+PY
+)
+    check "${cid}" "${got}" "${want}"
+  done
+}
+
+# Green. The four blocking findings are the four rows the matrix itself
+# declares `failed` — a resolved state, so the contract is complete. Stage 5
+# never writes `satisfied` onto a real control: it checks completeness, not the
+# truth of a claim, so a satisfied row produces no finding at all.
+contract "${COMPLETE}" "${CW}/no-findings.jsonl" 0 \
+  CONTRACT-COMPLETENESS:satisfied \
+  ZT-DAT-002:failed \
+  ZD-TOP-003:waived \
+  ZT-NET-002:not_applicable \
+  ZT-NET-014:ABSENT \
+  ZD-TOP-007:ABSENT \
+  blocking=4
+
+# Red: one mandatory control omitted.
+variant omit-net014 't.replace(next(l for l in t.splitlines(True) if l.startswith("| ZT-NET-014 ")), "")'
+contract "${CW}/omit-net014.md" "${CW}/no-findings.jsonl" 0 \
+  CONTRACT-COMPLETENESS:failed ZT-NET-014:failed blocking=5
+
+# Red: `recommended` on a mandatory control is not a resolution.
+variant idn001-recommended 't.replace("| ZT-IDN-001 | Human access uses federated temporary credentials | required | `satisfied`", "| ZT-IDN-001 | Human access uses federated temporary credentials | required | `recommended`")'
+contract "${CW}/idn001-recommended.md" "${CW}/no-findings.jsonl" 0 \
+  CONTRACT-COMPLETENESS:failed ZT-IDN-001:failed blocking=5
+
+# `skipped` means unknown: it blocks, but as skipped, not failed.
+variant idn001-skipped 't.replace("| ZT-IDN-001 | Human access uses federated temporary credentials | required | `satisfied`", "| ZT-IDN-001 | Human access uses federated temporary credentials | required | `skipped`")'
+contract "${CW}/idn001-skipped.md" "${CW}/no-findings.jsonl" 0 \
+  CONTRACT-COMPLETENESS:skipped ZT-IDN-001:skipped blocking=5
+
+# Red: an ID not in the catalog (ZT-NET-011 is reserved, never authored).
+variant unknown-id 't.replace("| ZT-NET-016 |", "| ZT-NET-011 | Private DNS | required | `satisfied` | x | x | — |\n| ZT-NET-016 |")'
+contract "${CW}/unknown-id.md" "${CW}/no-findings.jsonl" 0 \
+  CONTRACT-COMPLETENESS:failed ZT-NET-011:failed blocking=5
+
+# Red: "below criticality threshold" cannot exclude a control the catalog
+# makes mandatory at this tier.
+variant net002-below-crit 't.replace("| ZT-NET-002 | `applies_when` not met |", "| ZT-NET-002 | Below criticality threshold |")'
+contract "${CW}/net002-below-crit.md" "${CW}/no-findings.jsonl" 0 \
+  CONTRACT-COMPLETENESS:failed ZT-NET-002:failed blocking=5
+
+# Red: an exclusion reason outside the three legitimate ones.
+variant net002-bad-reason 't.replace("| ZT-NET-002 | `applies_when` not met |", "| ZT-NET-002 | Not needed |")'
+contract "${CW}/net002-bad-reason.md" "${CW}/no-findings.jsonl" 0 \
+  CONTRACT-COMPLETENESS:failed ZT-NET-002:failed blocking=5
+
+# Green: "out of scope per brief" is the other legitimate exclusion.
+variant net002-out-of-scope 't.replace("| ZT-NET-002 | `applies_when` not met |", "| ZT-NET-002 | Out of scope per brief |")'
+contract "${CW}/net002-out-of-scope.md" "${CW}/no-findings.jsonl" 0 \
+  CONTRACT-COMPLETENESS:satisfied ZT-NET-002:not_applicable blocking=4
+
+# Red: a control may not be both applied and not applied.
+variant net014-both 't.replace("| ZT-NET-002 | `applies_when` not met |", "| ZT-NET-014 | `applies_when` not met | x |\n| ZT-NET-002 | `applies_when` not met |")'
+contract "${CW}/net014-both.md" "${CW}/no-findings.jsonl" 0 \
+  CONTRACT-COMPLETENESS:failed ZT-NET-014:failed blocking=5
+
+# Red: a waiver that names no compensating control is a hole, not a trade.
+variant waiver-bare 't.replace("compensating ZD-TOP-004", "accepted risk")'
+contract "${CW}/waiver-bare.md" "${CW}/no-findings.jsonl" 0 \
+  CONTRACT-COMPLETENESS:failed ZD-TOP-003:failed blocking=5
+
+# Red: the matrix claims `satisfied` for a control the gate could not verify.
+printf '%s\n' '{"stage": "2", "control_id": "ZT-NET-014", "state": "skipped", "detail": "x"}' \
+  > "${CW}/net014-skipped.jsonl"
+contract "${COMPLETE}" "${CW}/net014-skipped.jsonl" 0 \
+  CONTRACT-COMPLETENESS:failed ZT-NET-014:failed blocking=5
+
+# Red: the waiver's compensating control is contradicted by the gate, so the
+# waiver falls with it — "a failed control with extra words" (tier-model.md).
+printf '%s\n' '{"stage": "4", "control_id": "ZD-TOP-004", "state": "failed", "detail": "x"}' \
+  > "${CW}/top004-failed.jsonl"
+contract "${COMPLETE}" "${CW}/top004-failed.jsonl" 0 \
+  CONTRACT-COMPLETENESS:failed ZD-TOP-004:failed ZD-TOP-003:failed blocking=6
+
+# Tier-aware: ZD-TOP-003 is tier-0 only, so at tier 1 the complete tier-0
+# matrix over-covers but is still complete.
+contract "${COMPLETE}" "${CW}/no-findings.jsonl" 1 \
+  CONTRACT-COMPLETENESS:satisfied blocking=4
+
+# Fail closed: a missing matrix file, and a catalog that yields no controls.
+contract "${CW}/does-not-exist.md" "${CW}/no-findings.jsonl" 0 \
+  CONTRACT-COMPLETENESS:skipped
+echo "── contract empty catalog"
+check "empty catalog skips" "$(python3 "${CONTRACT}" --matrix "${COMPLETE}" --tier 0 \
+  --findings "${CW}/no-findings.jsonl" --catalog /dev/null 2>/dev/null \
+  | python3 -c 'import json,sys; print([json.loads(l)["state"] for l in sys.stdin if "CONTRACT" in l])')" "['skipped']"
+
+# End to end through validate.sh. The overall exit stays 1 — checkov, trivy and
+# credentials are absent — so the Stage 5 verdict is asserted directly.
+VALIDATE_ARGS=(--matrix "${COMPLETE}")
+expect_state tier0-compliant 1 \
+  CONTRACT-COMPLETENESS:satisfied \
+  ZD-TOP-003:waived \
+  ZT-NET-002:not_applicable
+
+VALIDATE_ARGS=(--matrix "${CW}/omit-net014.md")
+expect_state tier0-compliant 1 \
+  CONTRACT-COMPLETENESS:failed \
+  ZT-NET-014:failed
+
+# The same complete matrix against the violating plan: it claims ZD-TOP-001
+# etc. satisfied, Stage 4 says failed, so the contract check must catch the lie.
+VALIDATE_ARGS=(--matrix "${COMPLETE}")
+expect_state tier0-violating 1 \
+  CONTRACT-COMPLETENESS:failed \
+  ZD-TOP-001:failed
 
 # ---------------------------------------------------------------------------
 # Diagram rendering
@@ -276,7 +444,7 @@ print("complete" if not bad else f"incomplete={bad}")
 import json, sys
 d = json.load(sys.stdin)
 tf = [r for r in d["required_missing"] if r["bin"] == "terraform"]
-print("intact" if tf and tf[0]["install"].startswith("brew install terraform")
+print("intact" if tf and tf[0]["install"].startswith("brew install hashicorp/tap/terraform")
       and "https://" in tf[0]["install"] else f"mangled={tf}")
 ' 2>/dev/null)" intact
 fi

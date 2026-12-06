@@ -2,8 +2,9 @@
 
 What in this repository has actually been checked, and what has not.
 
-Generated 2026-08-15 by measurement, not recollection. Re-measure before
-relying on it; the commands are given so you can.
+Generated 2026-08-15 by measurement, not recollection. Stage 5 rows
+re-measured 2026-12-06. Re-measure before relying on it; the commands are given
+so you can.
 
 **This file exists because the catalogs are meant to be defensible in review.
 A defensible artifact has to be honest about its own gaps first.**
@@ -16,7 +17,7 @@ A defensible artifact has to be honest about its own gaps first.**
 |---|---|
 | "0 of 149 controls have `kb_source`" | **96 controls**, not 149. Arithmetic error. The `kb_source` figure of 0 was correct. |
 | "19 executable policies" | **17 rule-bearing policy files** (+2 shared helper files with no rules), containing **29 individual deny rules**. |
-| Stage 5 "PASS" in validator output | Stage 5 was **never implemented**. It previously reported PASS whenever `--catalog` pointed at any file. Fixed 2026-08-15 to report SKIP unconditionally. |
+| Stage 5 "PASS" in validator output | Stage 5 was **never implemented**. It previously reported PASS whenever `--catalog` pointed at any file. Fixed 2026-08-15 to report SKIP unconditionally. Implemented 2026-12-06 — see *Validator: what has actually run*. |
 | "The plugin has never been installed" | Installed and verified 2026-08-16 — see below. Required a fix to `marketplace.json`. |
 | Stage 2 parsed every conftest result | It did not. `successes` is an **int**, and the parser iterated it, raising `TypeError` and aborting the result loop. Failures in any namespace after the first with `successes > 0` were **silently dropped**. Fixed 2026-08-16. |
 
@@ -233,17 +234,55 @@ for s in plugins/aws-architecture/skills/*/tests/run.sh; do bash "$s"; done
 | 2 Trivy | ❌ **never run** — not installed |
 | 3 IAM Access Analyzer | ❌ **never run** — no AWS CLI, no credentials. The embedded Python has never executed. |
 | 4 Zero-downtime invariants | ✅ exercised, red/green asserted |
-| 5 Output contract | ❌ **not implemented at all** |
+| 5 Output contract | ✅ implemented 2026-12-06 (`check_contract.py`), red/green asserted, mutation-tested |
 
-Stage 5 is the significant one: the output contract specifies that every
-mandatory control must resolve to a state with no silent omissions, and
-**nothing enforces that.** The stage now reports SKIP so it cannot produce a
-false clean, but the guarantee described in `output-contract.md` does not exist
-in code.
+**Stage 5, measured 2026-12-06.** Requires `--matrix <deliverable.md>`; without
+it the stage is `skipped` and blocks. The mandatory set is parsed from the two
+catalog indexes (96 controls): **68** controls at tier 0, **62** at tier 1,
+**0** at tier 2 (`required` is advisory there, per `tier-model.md`). Every
+mandatory ID must be `satisfied | waived | failed` in §5, or excluded in §6 for
+`applies_when` not met / out of scope per brief. The pseudo-control
+`CONTRACT-COMPLETENESS` carries the verdict.
 
-Because Stages 2 (partial), 3, and 5 cannot run here, **the validator has never
-returned exit 0 on any input.** Both "compliant" fixtures still exit 1 on
-degradation. The clean path is therefore itself untested.
+| Asserted (solution-architect suite) | Count |
+|---|---|
+| Direct scenarios against `check_contract.py` (no terraform) | 15 scenarios, 59 assertions |
+| End to end through `validate.sh` | 3 scenarios, 7 assertions |
+| Mutations that must turn the suite red: `recommended` accepted, omission ignored, gate-contradiction check off | 3 of 3 caught |
+
+Red cases, each asserting that **only** the edited control flips: omitted
+control; `recommended` or `skipped` on a mandatory control; ID not in the
+catalog; "below criticality threshold" or a non-legitimate exclusion reason;
+listed both applied and not applied; waiver naming no satisfied compensating
+control; matrix claiming `satisfied` where the gate reports `failed`/`skipped`.
+Fail-closed cases: no matrix, missing file, empty catalog → `skipped`.
+
+What Stage 5 does **not** verify:
+- That a `satisfied` row is true. It never writes `satisfied` onto a control; it
+  only rejects a `satisfied` the gate's own findings contradict. A control with
+  no check claimed `satisfied` via a module is taken at its word.
+- `applies_when` itself — prose judged at intake. Stage 5 checks only that an
+  exclusion names a legitimate reason.
+- That a waiver matches an `exceptions` entry on the control record. It checks
+  only that the evidence names a compensating control that is `satisfied` and
+  uncontradicted.
+- The well-formedness rules in `control-record-schema.md` (authority marker,
+  `kb_source`), the presence of all 8 deliverable sections, and the tier-0
+  "must be resolved" rule for `recommended` controls.
+
+With a complete matrix, Stage 5 now passes on `tier0-compliant`
+(`PASS all 68 mandatory tier-0 controls resolved`). The gate still exits 1 there:
+the remaining blockers are Checkov absent, no credentials for Stage 3, and five
+conftest denials (`ZD-DAT-003`, `ZD-DEG-009`, `ZT-DAT-002`, `ZT-TEL-001`,
+`ZT-WLD-005`) — the fixture is zero-downtime-compliant, not Zero Trust-compliant.
+**The validator has still never returned exit 0 on any input**, but Stage 5 is
+no longer a structural reason it cannot.
+
+```sh
+# reproduce (AWS config nulled so Stage 3 cannot pick up credentials)
+AWS_CONFIG_FILE=/dev/null AWS_SHARED_CREDENTIALS_FILE=/dev/null \
+  bash plugins/aws-architecture/skills/aws-solution-architect/tests/run.sh
+```
 
 ---
 
@@ -278,14 +317,17 @@ extension point and **is not implemented**.
 **Supportable:**
 - 96 controls, each citing a traceable upstream source ID.
 - 22 controls enforced by an executable check.
-- A validator whose Stage 1, 2, and 4 demonstrably catch real defects, proven
+- A validator whose Stage 1, 2, 4, and 5 demonstrably catch real defects, proven
   red/green against hand-written fixtures.
+- That a deliverable omitting a mandatory control, or rendering one
+  `recommended`, fails the gate (Stage 5).
 - Three passing test suites.
 
 **Not supportable without further work:**
 - That every control's requirement text matches the AWS page it cites
   (~48 controls unconfirmed).
 - That the catalog encodes anything proprietary (`kb_source` is 0 of 96).
-- That the validator enforces output-contract completeness (Stage 5 absent).
+- That a `satisfied` claim in the matrix is true where the gate has no check
+  for it, or that a waiver matches a catalog `exceptions` entry (Stage 5 limits).
 - That IAM analysis works (Stage 3 never executed).
 - That every policy rule works (~6 of 29 never executed).
