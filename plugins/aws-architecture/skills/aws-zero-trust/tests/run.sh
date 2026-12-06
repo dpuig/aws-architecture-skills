@@ -60,6 +60,27 @@ assert_fires "${WORK}/zt.json" \
   ZT-NET-003 ZT-NET-014 ZT-NET-015 ZT-NET-016 \
   ZT-IDN-005 ZT-IDN-006 ZT-WLD-001 ZT-DAT-005 ZT-DAT-006 ZT-TEL-001
 
+# ZT-NET-003 is about routed egress, so its scope is asserted both ways: the
+# violating fixture's message must name the route, an unrouted IGW (CloudFront
+# VPC origins) must pass, and a NAT gateway must count as a route.
+echo "── ZT-NET-003 scope"
+check_msg() {
+  local label="$1" plan="$2" pattern="$3" want="$4" got
+  got=$(conftest test "${plan}" --policy "${POLICIES}" --no-color 2>&1 \
+    | grep -c "${pattern}" | awk '{print ($1>0)?"fires":"silent"}')
+  if [[ "${got}" == "${want}" ]]; then
+    printf '   ok    %-28s %s\n' "${label}" "${got}"
+  else
+    printf '   FAIL  %-28s got %s, want %s\n' "${label}" "${got}" "${want}"
+    FAILURES=$((FAILURES + 1))
+  fi
+}
+check_msg "routed IGW names its route" "${WORK}/zt.json" "ZT-NET-003: .*aws_route.default routes via a gateway_id" fires
+plan_json "${SCRIPT_DIR}/fixtures/igw-unrouted" "${WORK}/igw-unrouted.json"
+check_msg "unrouted IGW" "${WORK}/igw-unrouted.json" "ZT-NET-003" silent
+plan_json "${SCRIPT_DIR}/fixtures/igw-nat" "${WORK}/igw-nat.json"
+check_msg "NAT gateway implies a route" "${WORK}/igw-nat.json" "ZT-NET-003: .*aws_nat_gateway.nat implies a route" fires
+
 echo "── database-bearing fixture (ZT-DAT-002, ZT-WLD-005)"
 plan_json "${ZD_FIXTURE}" "${WORK}/zd.json"
 assert_fires "${WORK}/zd.json" ZT-DAT-002 ZT-WLD-005

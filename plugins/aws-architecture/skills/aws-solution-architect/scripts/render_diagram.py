@@ -44,9 +44,16 @@ REGION_UNSPECIFIED_LABEL = "<REGION UNSPECIFIED>"
 # Reference arguments that express *containment*. Nesting already shows these,
 # so drawing them as edges too would double every line in the diagram.
 CONTAINMENT_ARGS = {
-    "vpc_id", "subnet_id", "subnet_ids", "availability_zone",
+    "vpc_id", "subnet_id", "subnet_ids", "subnets", "availability_zone",
     "availability_zones", "vpc_zone_identifier",
 }
+
+# Arguments that place a resource in subnets. `subnets` is the load balancer's
+# spelling; `network_configuration` is a nested block (ECS services) whose
+# `subnets` reach this list through walk_expr. Only aws_subnet targets count, so
+# the security groups in the same block do not affect placement.
+PLACEMENT_ARGS = ("subnet_id", "subnet_ids", "subnets", "vpc_zone_identifier",
+                  "network_configuration")
 
 # Resources that are boundaries in their own right rather than things sitting
 # inside one. Rendered as the containers, not as leaf nodes.
@@ -68,9 +75,9 @@ def walk_values(mod, prefix=""):
 def walk_config(mod, prefix=""):
     """Yield (address, resource) from configuration, descending into modules.
 
-    Child-module references are expressed relative to their own module, so the
-    prefix is carried through and cross-module references are left unresolved
-    rather than guessed at. See `unresolved_refs` in the footer.
+    Child-module references are expressed relative to their own module; the
+    prefix is carried through so `ModuleIndex` can rewrite them into absolute
+    addresses.
     """
     for r in mod.get("resources", []) or []:
         yield prefix + r.get("address", ""), r
@@ -81,6 +88,100 @@ def walk_config(mod, prefix=""):
 def strip_index(addr):
     """`aws_subnet.a[0]` -> `aws_subnet.a`, to match planned against config."""
     return re.sub(r"\[[^\]]*\]", "", addr)
+
+
+# One `module.NAME` or `module.NAME[KEY]` segment, with its trailing dot. KEY may
+# itself contain dots (`["ecr.api"]`), hence the bracket-aware pattern.
+MODULE_SEG = r'module\.[^.\[]+(?:\[[^\]]*\])?\.'
+
+
+def instance_prefix(addr):
+    """`module.tier["app"].aws_subnet.this["a"]` -> `module.tier["app"].`"""
+    return re.match(rf"^((?:{MODULE_SEG})*)", addr).group(1)
+
+
+def parent_prefix(prefix):
+    return re.sub(rf"{MODULE_SEG}$", "", prefix)
+
+
+class ModuleIndex:
+    """Rewrites module-relative references into absolute plan addresses.
+
+    Inside a module, `aws_subnet.this` means that module instance's subnet, and
+    `var.vpc_id` means whatever the caller passed. In the caller,
+    `module.tier["app"].subnet_ids_list` means whatever that output's expression
+    references inside that instance. Without this rewriting, every resource a
+    module creates is drawn outside the VPC it is in, and every reference into
+    a module is counted as "outside this plan".
+
+    A reference that narrows an output (`module.net["a"].by_az["x"]`, or
+    `...ids[0]`) cannot be resolved to one instance from plan.json: the output
+    expression names only the whole collection. Treating it as the collection
+    would draw a single-AZ resource as multi-AZ, so it is reported as imprecise
+    and the caller renders the resource's placement as unknown.
+    """
+
+    MAX_DEPTH = 16
+
+    def __init__(self, plan, planned_addresses):
+        self.modules = {}   # config prefix ("module.tier.") -> module config
+        self.calls = {}     # config prefix of the child -> module_call (caller side)
+        root = (plan.get("configuration") or {}).get("root_module") or {}
+        self._index(root, "")
+        self.instances = {instance_prefix(a) for a in planned_addresses}
+
+    def _index(self, mod, prefix):
+        self.modules[prefix] = mod
+        for name, call in (mod.get("module_calls") or {}).items():
+            child = f"{prefix}module.{name}."
+            self.calls[child] = call
+            self._index(call.get("module") or {}, child)
+
+    def expand(self, ref, inst, depth=0):
+        """Return (absolute refs, imprecise) for `ref` seen inside instance `inst`."""
+        if depth > self.MAX_DEPTH:
+            return [], True
+        if ref.startswith("var."):
+            if not inst:
+                return [], False          # a root variable is not a node
+            call = self.calls.get(strip_index(inst)) or {}
+            expr = (call.get("expressions") or {}).get(ref.split(".")[1])
+            return self._expand_all(walk_expr(expr), parent_prefix(inst), depth)
+        if ref.startswith("module."):
+            m = re.match(r'module\.([^.\[]+)(\[[^\]]*\])?(?:\.([^.\[]+)(.*))?$', ref)
+            if not m or not m.group(3):
+                return [], False          # bare `module.x[...]`: listed beside the output ref
+            name, key, output, rest = m.groups()
+            if rest:
+                return [], True           # narrows the output: not resolvable
+            child_cfg = f"{strip_index(inst)}module.{name}."
+            out = ((self.modules.get(child_cfg) or {}).get("outputs") or {}).get(output) or {}
+            if key:
+                targets = [f"{inst}module.{name}{key}."]
+            else:
+                # No key: the reference names every instance of the call.
+                head = f"{inst}module.{name}"
+                targets = sorted({head + m2.group(0)
+                                  for i in self.instances if i.startswith(head)
+                                  for m2 in [re.match(r"(\[[^\]]*\])?\.", i[len(head):])]
+                                  if m2})
+            refs, imprecise = [], False
+            for child in targets:
+                r, imp = self._expand_all(walk_expr(out.get("expression")), child, depth)
+                refs += r
+                imprecise |= imp
+            return refs, imprecise
+        if not is_resource_ref(ref):
+            return [], False
+        return [inst + ref], False
+
+    def _expand_all(self, refs, inst, depth):
+        out, imprecise = [], False
+        for r in refs:
+            got, imp = self.expand(r, inst, depth + 1)
+            out += got
+            imprecise |= imp
+        return out, imprecise
 
 
 def walk_expr(node):
@@ -103,12 +204,18 @@ def walk_expr(node):
             yield from walk_expr(item)
 
 
-# Reference prefixes that never name a resource. Counting these as unresolved
-# would inflate the footer's "not resolved" figure with `each.key`, `count.index`
-# and variable lookups, which are not missing nodes at all.
+# Reference prefixes that never name a drawn resource. Counting these as
+# unresolved would inflate the footer's "not resolved" figure with `each.key`,
+# `count.index`, variable lookups and data sources, none of which is missing
+# from the plan.
 NON_RESOURCE_REF_PREFIXES = (
-    "var.", "local.", "each.", "count.", "path.", "terraform.", "self.",
+    "var.", "local.", "each.", "count.", "path.", "terraform.", "self.", "data.",
 )
+
+# An argument that uses these alongside a collection indexes it dynamically:
+# `aws_subnet.this[each.key]` reaches plan.json as `aws_subnet.this` plus
+# `each.key`, with the key itself lost.
+DYNAMIC_INDEX_PREFIXES = ("each.", "count.")
 
 
 def resolve_ref(ref, exact, collections):
@@ -139,7 +246,7 @@ def resolve_ref(ref, exact, collections):
         cand = ".".join(parts)
         if cand in exact:
             return [cand], True
-        if cand == strip_index(cand) and cand in collections:
+        if not cand.endswith("]") and cand in collections:
             return list(collections[cand]), False
         parts.pop()
     return [], False
@@ -261,10 +368,14 @@ def build(plan):
     # Two indexes: exact planned addresses, and de-indexed collection names
     # mapping to every instance under them. resolve_ref needs both to tell
     # `aws_subnet.private["a"]` from `aws_subnet.private`.
+    # Collections are keyed with the module instance kept and only the
+    # resource's own index dropped (`module.tier["app"].aws_subnet.this`), so a
+    # reference rewritten into one module instance does not pull in another's.
     exact = set(resources)
     collections = defaultdict(list)
     for addr in resources:
-        collections[strip_index(addr)].append(addr)
+        collections[re.sub(r"\[[^\]]*\]$", "", addr)].append(addr)
+    modules = ModuleIndex(plan, resources)
 
     # Configuration references, keyed by de-indexed address then by the
     # top-level argument the reference appeared under.
@@ -277,8 +388,18 @@ def build(plan):
                 refs[arg] = found
         config_refs[strip_index(addr)] = refs
 
+    imprecise = set()     # (addr, arg) whose target instance cannot be resolved
+    dynamic = set()       # (addr, arg) that index something by each.* / count.*
+
     def refs_of(addr, arg):
-        return (config_refs.get(strip_index(addr)) or {}).get(arg) or []
+        """Absolute references for one argument of one planned resource."""
+        raw = (config_refs.get(strip_index(addr)) or {}).get(arg) or []
+        if any(r.startswith(DYNAMIC_INDEX_PREFIXES) for r in raw):
+            dynamic.add((addr, arg))
+        refs, imp = modules._expand_all(raw, instance_prefix(addr), -1)
+        if imp:
+            imprecise.add((addr, arg))
+        return refs
 
     def arg_targets(addr, arg, count_unresolved=False):
         """Resources named by one argument, at the finest available granularity.
@@ -292,8 +413,6 @@ def build(plan):
         """
         by_base = OrderedDict()
         for ref in refs_of(addr, arg):
-            if not is_resource_ref(ref):
-                continue          # `each.key`, `count.index`, `var.x` — not nodes
             targets, is_exact = resolve_ref(ref, exact, collections)
             if not targets:
                 if count_unresolved:
@@ -306,6 +425,11 @@ def build(plan):
 
         chosen = []
         for slot in by_base.values():
+            if not slot["exact"] and (addr, arg) in dynamic:
+                # `x[each.key]` names one instance, but which one is not in the
+                # plan. The collection would overstate the AZs it occupies.
+                imprecise.add((addr, arg))
+                continue
             for target in (slot["exact"] or slot["coll"]):
                 if target not in chosen:
                     chosen.append(target)
@@ -360,8 +484,12 @@ def build(plan):
 
         entry = (addr, summarize(addr, res))
 
-        placed_in = all_refs(addr, ("subnet_id", "subnet_ids", "vpc_zone_identifier"),
-                             "aws_subnet")
+        placed_in = all_refs(addr, PLACEMENT_ARGS, "aws_subnet")
+        if any((addr, arg) in imprecise for arg in PLACEMENT_ARGS):
+            # Placed through a narrowed module output: which subnet is not
+            # knowable from the plan, and guessing it would misstate the AZs.
+            topo.unknown_placement.append(entry)
+            continue
         if len(placed_in) == 1:
             topo.in_subnet[placed_in[0]].append(entry)
             continue
@@ -398,8 +526,7 @@ def build(plan):
         # resolvable at plan time. Rendering it as regional would be a lie.
         declared_placement = any(
             arg in (res.get("values") or {}) or refs_of(addr, arg)
-            for arg in ("subnet_id", "subnet_ids", "availability_zone",
-                        "availability_zones", "vpc_zone_identifier", "vpc_id")
+            for arg in PLACEMENT_ARGS + ("availability_zone", "availability_zones", "vpc_id")
         )
         if declared_placement:
             topo.unknown_placement.append(entry)

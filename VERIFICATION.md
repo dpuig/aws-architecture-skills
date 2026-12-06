@@ -75,6 +75,10 @@ ASCII from `plan.json`; `validate.sh` Stage 1b runs it and resolves the Region.
 | Public subnet tier labelled from `map_public_ip_on_launch` | ✅ `multi-instance` fixture |
 | Reference to one instance ≠ reference to a collection | ✅ `multi-instance` fixture |
 | `each.key` / `count.index` not counted as unresolved | ✅ `multi-instance` fixture |
+| Child-module resources placed through `var.*` and module outputs | ✅ `child-modules` fixture (added 2026-12-06) |
+| Reference narrowing a module output (`out["a"]`) rendered as placement unknown, not spanning | ✅ `child-modules` fixture |
+| ALB `subnets` and ECS `network_configuration` place their resource | ✅ `child-modules` fixture; demo plan |
+| `x[each.key]` (key lost in plan.json) rendered as placement unknown, not spanning | ✅ `child-modules` fixture; mutation-tested |
 
 Verified by construction during authoring: a fake Region *value* passes
 `terraform validate` and fails `terraform plan` with "invalid AWS Region", which
@@ -92,12 +96,21 @@ trust most:
 
 **Not verified:** the Mermaid output has never been fed to an actual Mermaid
 renderer — the tests assert structural invariants (`subgraph`/`end` balance, no
-dangling edge endpoints), not that Mermaid accepts it. No fixture exercises
-child modules, so the cross-module reference counter and the module-prefixed
-address path in `walk_config` remain unexercised; the composed Terraform modules
-in the domain skills are the obvious case and are not covered here. Nothing
-exercises a resource whose placement is unknown at plan time, so the
-`Placement unknown at plan time` bucket has never actually been populated.
+dangling edge endpoints), not that Mermaid accepts it.
+
+**Cross-module rendering, found and fixed 2026-12-06.** The first plan built
+from the domain modules (the Agensi demo) drew every module-built subnet under
+"VPC (no VPC in plan)", placed no ALB or ECS service in any subnet, and counted
+66 in-plan references as "outside this plan". References inside a module are
+relative and `var.*` was treated as a non-node, so nothing crossed a module
+boundary; ALB `subnets` and ECS `network_configuration` were also never read as
+placement. Fixed by rewriting references to absolute addresses. The fix exposed
+an older over-claim: `x[each.key]` reaches plan.json as `x` plus `each.key`, and
+was drawn as spanning the whole collection; it now renders as placement unknown.
+Data-source references no longer count as "outside this plan". Still not
+handled: an output expression that narrows a collection inside the module
+(`values(aws_subnet.this)[0].id`) is indistinguishable in plan.json from the
+whole collection, and the same holds for such an expression in the root module.
 
 ## Controls: 96 total
 

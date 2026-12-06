@@ -181,6 +181,10 @@ absorbing the load of an entire zone, and failing.
   requirement.
 - Requires ZD-TOP-003 capacity in the remaining zones to absorb the shift.
 
+The check fires only at criticality 0: `validate.sh` passes the tier to conftest
+as `data.criticality`, and a run without it assumes 0. The `ecs-canary` module
+sets these thresholds at criticality 0 only, for the same reason.
+
 ---
 
 ### ZD-DEG-010 — Slow start is enabled for warm-up-sensitive targets
