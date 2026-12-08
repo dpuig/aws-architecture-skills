@@ -12,7 +12,7 @@ description: >
 
 # AWS Architecture (Zero Trust / Zero Downtime) — PREVIEW
 
-> **Preview release (v0.3.0, pre-review).** The control catalog has not had
+> **Preview release (v0.3.1, pre-review).** The control catalog has not had
 > human sign-off, and about half its controls cite AWS pages whose full text was
 > not re-checked during authoring. Validator Stage 3 (IAM Access Analyzer) has
 > never run, so **the validator has never returned a clean exit on any input.**

@@ -4,7 +4,9 @@ What in this repository has actually been checked, and what has not.
 
 Generated 2026-08-15 by measurement, not recollection. Re-measured for v0.3.0
 on 2026-12-06: control, policy and rule counts, policy coverage, Stage 5, the
-`tier0-compliant` run, CI and the Terraform modules. Re-measure before relying on it; the commands are given
+`tier0-compliant` run, CI and the Terraform modules. Re-measured for v0.3.1 on
+2026-12-08: control, policy and rule counts (unchanged: 96, 17, 29), the three
+suites, and CI. Re-measure before relying on it; the commands are given
 so you can.
 
 **This file exists because the catalogs are meant to be defensible in review.
@@ -53,8 +55,8 @@ Claude Code version does not support"). Isolated by bisecting the two fields on
 throwaway copies — the `./`-prefixed path is what matters, `pluginRoot` is
 ignored. `marketplace.json` now uses `"source": "./plugins/aws-architecture"`.
 
-**CI: verified 2026-12-06.** The GitHub Actions `tests` workflow ran green on
-PRs #1–#3. It had been failing on `main` since it was added: the retrieval smoke
+**CI: verified 2026-12-06, again 2026-12-08.** The GitHub Actions `tests` workflow ran green on
+PRs #1–#3, and on #5–#7. It had been failing on `main` since it was added: the retrieval smoke
 test ran under `bash -e` and aborted on its own expected exit 2 (fixed in #1).
 
 **Still not verified:** install has only been exercised from a local directory
@@ -243,7 +245,7 @@ could never fire: a route table sending `0.0.0.0/0` to an IGW inline passed. It
 now matches an inline route referencing an `aws_internet_gateway`, or a literal
 `gateway_id`. Remaining gap: an inline route whose gateway ID comes through a
 variable is not caught, because its references look the same as a
-transit-gateway route's.
+transit-gateway route's. Shipped in v0.3.1; v0.3.0 has the broken branch.
 
 ```sh
 # reproduce
