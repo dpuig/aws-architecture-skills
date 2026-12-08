@@ -228,12 +228,22 @@ of its rules fired, not all of them. Measured:
 | `zd-top-011` all three sub-rules | ✅ explicitly asserted |
 | `zt-idn-006` single-statement (non-array) policy document | ❌ untested branch |
 | `zt-net-003` routed via `aws_route`; via a NAT gateway; unrouted IGW stays silent | ✅ explicitly asserted |
-| `zt-net-003` inline `route` block on `aws_route_table` | ❌ untested branch |
+| `zt-net-003` inline `route` on `aws_route_table` and `aws_default_route_table`; inline route to a transit gateway stays silent | ✅ explicitly asserted (added 2026-12-08; the branch had never fired, see below) |
 
 **Roughly 6 of 29 rules have never executed against real plan JSON.** They
-compile, and two rules in this repository already shipped compiling-but-never-
-firing (a plan-time `after_unknown` bug and Rego treating `null` as truthy), so
-compilation is not evidence.
+compile, and three rules in this repository already shipped compiling-but-never-
+firing (a plan-time `after_unknown` bug, Rego treating `null` as truthy, and the
+`zt-net-003` inline-route branch), so compilation is not evidence.
+
+**`zt-net-003` inline routes, found and fixed 2026-12-08.** The branch read
+`route[_].gateway_id`, but on `aws_route_table` and `aws_default_route_table`
+`route` is an attribute that accepts block syntax, so plan JSON records it as a
+single expression carrying only `references` (AWS provider 5.x). The branch
+could never fire: a route table sending `0.0.0.0/0` to an IGW inline passed. It
+now matches an inline route referencing an `aws_internet_gateway`, or a literal
+`gateway_id`. Remaining gap: an inline route whose gateway ID comes through a
+variable is not caught, because its references look the same as a
+transit-gateway route's.
 
 ```sh
 # reproduce
