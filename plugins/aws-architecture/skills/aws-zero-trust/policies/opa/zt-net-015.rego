@@ -14,3 +14,11 @@ deny contains msg if {
 		[subnet.address],
 	)
 }
+
+deny contains msg if {
+	some subnet in of_type("aws_subnet")
+	tier_of(subnet) != "edge"
+	is_unknown(subnet, "map_public_ip_on_launch")
+	not unset_in_config(subnet, "map_public_ip_on_launch")
+	msg := unverified("ZT-NET-015", subnet, "map_public_ip_on_launch")
+}

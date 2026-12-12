@@ -37,7 +37,8 @@ requires evidence**:
 
 - A control with no executable check can never be reported `satisfied` — only
   `recommended`. Advice and enforcement are different output states.
-- A check that could not run (missing tool, absent credentials) is reported
+- A check that could not run (missing tool, absent credentials, a value not
+  known until apply) is reported
   `skipped`, never `satisfied`, and blocks the gate exactly as a failure does.
 - Every control cites the upstream source that justifies it.
 - **The architecture diagram is generated from the validated plan**, never drawn
@@ -216,8 +217,9 @@ All three suites pass. They assert that every policy **fires**, not merely that
 it compiles — two policies in this repository shipped in a compiling-but-never-
 firing state before the suites caught them.
 
-Roughly 6 of 29 individual deny rules still have no fixture coverage; they are
-listed in [VERIFICATION.md](VERIFICATION.md).
+Each skill's `tests/unit/plan_shapes_test.rego` covers every deny rule against
+hand-written plan JSON, including values unknown until apply. Rules not yet
+exercised by a real plan are listed in [VERIFICATION.md](VERIFICATION.md).
 
 ## Contributing
 

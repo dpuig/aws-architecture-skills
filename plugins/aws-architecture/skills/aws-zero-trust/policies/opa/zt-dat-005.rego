@@ -18,6 +18,8 @@ resource_policy_types := {
 deny contains msg if {
 	some r in resources
 	r.type in resource_policy_types
+	# Older OPA raises an error on invalid JSON instead of leaving it undefined.
+	readable_json(policy_doc(r))
 	doc := json.unmarshal(policy_doc(r))
 	some stmt in statements(doc)
 	stmt.Effect == "Allow"
@@ -30,6 +32,26 @@ deny contains msg if {
 }
 
 policy_doc(r) := r.change.after.policy
+
+# An unknown policy cannot be judged. aws_kms_key may leave `policy` unset,
+# which gives AWS's default key policy: the account only, so not public.
+deny contains msg if {
+	some r in resources
+	r.type in resource_policy_types
+	is_unknown(r, "policy")
+	not unset_in_config(r, "policy")
+	msg := unverified("ZT-DAT-005", r, "policy")
+}
+
+deny contains msg if {
+	some r in resources
+	r.type in resource_policy_types
+	not is_unknown(r, "policy")
+	p := object.get(r.change.after, "policy", null)
+	p != null
+	not readable_json(p)
+	msg := unverified_because("ZT-DAT-005", r, "policy is not readable JSON")
+}
 
 statements(doc) := s if {
 	is_array(doc.Statement)

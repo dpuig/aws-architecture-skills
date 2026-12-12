@@ -34,6 +34,21 @@ else
   FAILURES=$((FAILURES + 1))
 fi
 
+# Every input shape, from hand-written plan JSON (tests/unit). `conftest verify`
+# exits 0 when it finds no tests at all, so the count is asserted too.
+echo "── plan shapes (unit)"
+shape_out=$(conftest verify --policy "${POLICIES}" --policy "${SCRIPT_DIR}/unit" --no-color 2>&1)
+shape_sum=$(grep -E '^[0-9]+ tests, ' <<<"${shape_out}" | tail -n 1)
+if [[ "${shape_sum}" =~ ^([0-9]+)\ tests,\ ([0-9]+)\ passed,.*\ 0\ failures ]] \
+   && (( BASH_REMATCH[1] > 0 && BASH_REMATCH[1] == BASH_REMATCH[2] )); then
+  echo "   ok    ${shape_sum}"
+else
+  grep -E '^FAIL' <<<"${shape_out}" | sed 's/^/   /'
+  [[ -n "${shape_sum}" ]] || tail -n 20 <<<"${shape_out}" | sed 's/^/   /'
+  echo "   FAIL  ${shape_sum:-no test summary}"
+  FAILURES=$((FAILURES + 1))
+fi
+
 echo "── Stage 2 policies fire"
 OUT=$(conftest test "${WORK}/plan.json" --policy "${POLICIES}" 2>&1)
 for cid in ZD-TOP-011 ZD-DEP-003 ZD-DAT-003 ZD-DAT-004 ZD-DEG-009; do

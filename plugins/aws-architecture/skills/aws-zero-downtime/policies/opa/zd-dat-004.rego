@@ -18,8 +18,17 @@ deny contains msg if {
 
 deny contains msg if {
 	some snap in of_type("aws_db_snapshot")
-	snap.change.after.encrypted != true
+	not is_unknown(snap, "encrypted")
+	object.get(snap.change.after, "encrypted", null) != true
 	msg := sprintf("ZD-DAT-004: %s is not encrypted.", [snap.address])
+}
+
+# A snapshot inherits encryption from its database, so a new one is unknown
+# until apply. ZT-DAT-002 on the database is where it is decided.
+deny contains msg if {
+	some snap in of_type("aws_db_snapshot")
+	is_unknown(snap, "encrypted")
+	msg := unverified("ZD-DAT-004", snap, "encrypted")
 }
 
 # Vault lock is what makes retention survive a compromised credential: without

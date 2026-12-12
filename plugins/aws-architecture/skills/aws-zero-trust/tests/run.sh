@@ -53,6 +53,34 @@ else
   FAILURES=$((FAILURES + 1))
 fi
 
+# Every input shape, from hand-written plan JSON (tests/unit). `conftest verify`
+# exits 0 when it finds no tests at all, so the count is asserted too.
+echo "── plan shapes (unit)"
+shape_out=$(conftest verify --policy "${POLICIES}" --policy "${SCRIPT_DIR}/unit" --no-color 2>&1)
+shape_sum=$(grep -E '^[0-9]+ tests, ' <<<"${shape_out}" | tail -n 1)
+if [[ "${shape_sum}" =~ ^([0-9]+)\ tests,\ ([0-9]+)\ passed,.*\ 0\ failures ]] \
+   && (( BASH_REMATCH[1] > 0 && BASH_REMATCH[1] == BASH_REMATCH[2] )); then
+  echo "   ok    ${shape_sum}"
+else
+  grep -E '^FAIL' <<<"${shape_out}" | sed 's/^/   /'
+  [[ -n "${shape_sum}" ]] || tail -n 20 <<<"${shape_out}" | sed 's/^/   /'
+  echo "   FAIL  ${shape_sum:-no test summary}"
+  FAILURES=$((FAILURES + 1))
+fi
+
+# The unknown-value helpers are copied into both policy directories, because
+# each suite loads only its own. validate.sh loads both, so they must not drift.
+echo "── shared helpers"
+helpers() { sed -n '/^# --- Plan values that may not be known yet/,$p' "$1"; }
+ZD_COMMON="${SCRIPT_DIR}/../../aws-zero-downtime/policies/opa/common.rego"
+if [[ -n "$(helpers "${POLICIES}/common.rego")" ]] \
+   && diff <(helpers "${POLICIES}/common.rego") <(helpers "${ZD_COMMON}") >/dev/null; then
+  echo "   ok    identical in aws-zero-trust and aws-zero-downtime"
+else
+  echo "   FAIL  the helper blocks in the two common.rego files differ"
+  FAILURES=$((FAILURES + 1))
+fi
+
 echo "── ZT violating fixture"
 touch "${ZT_FIXTURE}/placeholder.zip"
 plan_json "${ZT_FIXTURE}" "${WORK}/zt.json"
