@@ -68,6 +68,8 @@ deny contains msg if {
 # :latest has the same problem for containers.
 deny contains msg if {
 	some td in of_type("aws_ecs_task_definition")
+	# Older OPA raises an error on invalid JSON instead of leaving it undefined.
+	readable_json(td.change.after.container_definitions)
 	defs := json.unmarshal(td.change.after.container_definitions)
 	some container in defs
 	endswith(container.image, ":latest")

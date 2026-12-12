@@ -21,6 +21,8 @@ policy_bearing_types := {
 deny contains msg if {
 	some r in resources
 	r.type in policy_bearing_types
+	# Older OPA raises an error on invalid JSON instead of leaving it undefined.
+	readable_json(r.change.after.policy)
 	doc := json.unmarshal(r.change.after.policy)
 	some stmt in statements(doc)
 	stmt.Effect == "Allow"
