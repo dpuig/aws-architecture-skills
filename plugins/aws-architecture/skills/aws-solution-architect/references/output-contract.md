@@ -133,8 +133,9 @@ The core artifact. One row per applicable control.
 | `waived` | Applicable but excepted; requires a matching `exceptions` entry **and** a satisfied compensating control | Used to dispose of an inconvenient control |
 | `failed` | Applicable, checked, did not pass | Omitted from the matrix |
 
-A fifth state, `skipped`, appears only when a validator stage could not run.
-It is a degradation, not an outcome: it means the control's state is unknown.
+A fifth state, `skipped`, appears when a validator stage could not run, or
+when a policy could not judge a value that is not known until apply (its deny
+message starts `"<ID> unverified:"`). It is a degradation, not an outcome: it means the control's state is unknown.
 `skipped` on a mandatory control fails the deliverable exactly as `failed` does,
 because an unverified control and a broken one are equally undefensible.
 

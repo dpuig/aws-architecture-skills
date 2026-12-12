@@ -206,6 +206,10 @@ except Exception:
 # Control ID is recovered from the rule's namespace or message. Policy files are
 # named per control (zt-net-014.rego), so the mapping is 1:1 by construction.
 pat = re.compile(r"(Z[TD]-[A-Z]{3}-\d{3})")
+# A deny that starts "<ID> unverified:" means the policy could not judge a value
+# (unknown until apply, or unreadable). That is `skipped`, which blocks like
+# `failed` but tells the reader that a person must look, not that a rule broke.
+unverified = re.compile(r"^Z[TD]-[A-Z]{3}-\d{3} unverified:")
 for entry in results:
     ns = entry.get("namespace", "")
     for kind, state in (("failures", "failed"), ("warnings", "recommended")):
@@ -213,8 +217,12 @@ for entry in results:
             msg = item.get("msg", "")
             m = pat.search(msg) or pat.search(ns)
             cid = m.group(1) if m else "*"
+            if kind == "failures" and unverified.match(msg):
+                state_here = "skipped"
+            else:
+                state_here = state
             print(json.dumps({"stage": "2", "control_id": cid,
-                              "state": state, "detail": msg}))
+                              "state": state_here, "detail": msg}))
     # `successes` is deliberately not turned into findings. Conftest reports it
     # as a *count* (an int, not a list), and more importantly a policy that did
     # not fire is not evidence that a control is satisfied — only a control

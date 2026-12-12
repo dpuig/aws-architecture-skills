@@ -29,6 +29,42 @@ deny contains msg if {
 	)
 }
 
+# A version computed at apply is unverified, unless it is a launch template's
+# own latest_version or default_version (numbers, never "$Latest"), or is
+# left unset, which AWS resolves to "$Default".
+deny contains msg if {
+	some asg in of_type("aws_autoscaling_group")
+	some i, lt in object.get(unknown_of(asg), "launch_template", [])
+	object.get(lt, "version", false) == true
+	not pinned_by_reference(asg, i)
+	msg := unverified("ZD-DEP-003", asg, "launch_template.version")
+}
+
+pinned_by_reference(asg, i) if {
+	block := object.get(config_of(asg), ["expressions", "launch_template", i], {})
+	refs := object.get(block, ["version", "references"], [])
+	count(refs) > 0
+	every ref in refs {
+		version_attribute(ref)
+	}
+}
+
+pinned_by_reference(asg, i) if {
+	block := object.get(config_of(asg), ["expressions", "launch_template", i], null)
+	is_object(block)
+	not "version" in object.keys(block)
+}
+
+version_attribute(ref) if regex.match(`^aws_launch_template\.[^.]+$`, ref)
+
+version_attribute(ref) if regex.match(`\.(latest|default)_version$`, ref)
+
+deny contains msg if {
+	some td in of_type("aws_ecs_task_definition")
+	is_unknown(td, "container_definitions")
+	msg := unverified("ZD-DEP-003", td, "container_definitions")
+}
+
 # :latest has the same problem for containers.
 deny contains msg if {
 	some td in of_type("aws_ecs_task_definition")

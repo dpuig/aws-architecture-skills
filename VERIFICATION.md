@@ -6,7 +6,8 @@ Generated 2026-08-15 by measurement, not recollection. Re-measured for v0.3.0
 on 2026-12-06: control, policy and rule counts, policy coverage, Stage 5, the
 `tier0-compliant` run, CI and the Terraform modules. Re-measured for v0.3.1 on
 2026-12-08: control, policy and rule counts (unchanged: 96, 17, 29), the three
-suites, and CI. Re-measure before relying on it; the commands are given
+suites, and CI. Re-measured on 2026-12-12 for the fail-open fix: 17 files,
+now 53 deny rules, plus the plan-shape unit tests. Re-measure before relying on it; the commands are given
 so you can.
 
 **This file exists because the catalogs are meant to be defensible in review.
@@ -212,7 +213,7 @@ successfully retrieved.**
 
 ---
 
-## Policies: 17 files, 29 rules
+## Policies: 17 files, 53 rules
 
 **All 17 rule-bearing policy files fire** against the test fixtures — verified,
 and the suites assert it.
@@ -222,17 +223,49 @@ of its rules fired, not all of them. Measured:
 
 | Rule | Covered |
 |---|---|
-| `zt-net-014` standalone `aws_vpc_security_group_ingress_rule` | ❌ no fixture resource |
-| `zt-wld-001` ECS task-definition credentials | ❌ |
-| `zt-dat-006` legacy TLS-1-0 `ssl_policy` | ❌ |
-| `zd-dat-004` unencrypted `aws_db_snapshot` | ❌ |
+| `zt-net-014` standalone `aws_vpc_security_group_ingress_rule` | ✅ unit test (hand-written plan JSON) |
+| `zt-wld-001` ECS task-definition credentials | ✅ unit test |
+| `zt-dat-006` legacy TLS-1-0 `ssl_policy` | ✅ unit test |
+| `zd-dat-004` unencrypted `aws_db_snapshot` | ✅ unit test |
 | `zt-dat-002` DynamoDB and non-RDS stores | ✅ |
 | `zd-top-011` all three sub-rules | ✅ explicitly asserted |
-| `zt-idn-006` single-statement (non-array) policy document | ❌ untested branch |
+| `zt-idn-006` single-statement (non-array) policy document | ✅ unit test |
 | `zt-net-003` routed via `aws_route`; via a NAT gateway; unrouted IGW stays silent | ✅ explicitly asserted |
 | `zt-net-003` inline `route` on `aws_route_table` and `aws_default_route_table`; inline route to a transit gateway stays silent | ✅ explicitly asserted (added 2026-12-08; the branch had never fired, see below) |
 
-**Roughly 6 of 29 rules have never executed against real plan JSON.** They
+**Values unknown until apply, fixed 2026-12-12.** Most rules read
+`change.after`, where a value computed at apply is simply missing, so the rule
+body was undefined and the rule stayed silent: an open security group, an
+unencrypted volume or a wildcard IAM policy whose value depended on another new
+resource passed. Each rule now also reads `after_unknown` and the plan's
+`configuration`:
+
+- an attribute left unset is judged by its AWS default (an unset `ssl_policy`,
+  `health_check_type` or listener `protocol` fails where the default does);
+- an attribute that is set but not known yet produces a deny message starting
+  `"<ID> unverified:"`. Stage 2 files it as `skipped`, which blocks the gate; a
+  bare `conftest test` still fails on it.
+
+`tests/unit/plan_shapes_test.rego` in each skill holds one test per input
+shape (good, bad, absent, null, unknown and set, unknown and unset, IPv4 and
+IPv6, inline block and separate resource): 74 in aws-zero-trust, 20 in
+aws-zero-downtime. On the previous policies 39 and 9 of them fail, and a
+mutation run breaking one condition at a time (38 mutations) was caught every
+time. The plan shapes were confirmed against real `terraform plan` output for
+security-group ingress, Lambda environments, RDS and EBS encryption, KMS key
+policies and listener settings; the rest are hand-written.
+
+Two false alarms surfaced and were fixed with it: `zd-top-011` treated a
+computed-but-unset `target_group_arns` as an attachment, and read an unknown
+Route 53 `health_check_id` as missing.
+
+Known limits: unknown ECS `container_definitions` and Lambda environment
+variables are common, and now block as unverified until the values are known
+or a person records a decision. ZT-DAT-002 still flags DynamoDB tables that
+rely on AWS-owned keys, ZT-DAT-005 treats any `Condition` as private, and
+`aws_iam_role` `inline_policy` blocks are not checked.
+
+**The rules covered only by unit tests have not run against real plan JSON.** They
 compile, and three rules in this repository already shipped compiling-but-never-
 firing (a plan-time `after_unknown` bug, Rego treating `null` as truthy, and the
 `zt-net-003` inline-route branch), so compilation is not evidence.
@@ -369,4 +402,5 @@ extension point and **is not implemented**.
 - That a `satisfied` claim in the matrix is true where the gate has no check
   for it, or that a waiver matches a catalog `exceptions` entry (Stage 5 limits).
 - That IAM analysis works (Stage 3 never executed).
-- That every policy rule works (~6 of 29 never executed).
+- That every policy rule works against real plans (several are covered only by
+  unit tests on hand-written plan JSON).

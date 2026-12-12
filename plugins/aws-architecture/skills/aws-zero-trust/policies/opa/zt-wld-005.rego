@@ -25,3 +25,12 @@ deny contains msg if {
 		[r.address, field],
 	)
 }
+
+# Set from a value not known until apply, such as random_password. It still
+# lands in state; whether that meets the control is a person's call.
+deny contains msg if {
+	some r in resources
+	field := password_bearing[r.type]
+	is_unknown(r, field)
+	msg := unverified("ZT-WLD-005", r, field)
+}
