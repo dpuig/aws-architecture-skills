@@ -63,6 +63,7 @@ if [[ "${shape_sum}" =~ ^([0-9]+)\ tests,\ ([0-9]+)\ passed,.*\ 0\ failures ]] \
   echo "   ok    ${shape_sum}"
 else
   grep -E '^FAIL' <<<"${shape_out}" | sed 's/^/   /'
+  [[ -n "${shape_sum}" ]] || tail -n 20 <<<"${shape_out}" | sed 's/^/   /'
   echo "   FAIL  ${shape_sum:-no test summary}"
   FAILURES=$((FAILURES + 1))
 fi
