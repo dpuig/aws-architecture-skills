@@ -6,7 +6,7 @@ Generated 2026-08-15 by measurement, not recollection. Re-measured for v0.3.0
 on 2026-12-06: control, policy and rule counts, policy coverage, Stage 5, the
 `tier0-compliant` run, CI and the Terraform modules. Re-measured for v0.3.1 on
 2026-12-08: control, policy and rule counts (unchanged: 96, 17, 29), the three
-suites, and CI. Re-measured on 2026-12-12 for the fail-open fix: 17 files,
+suites, and CI. Re-measured for v0.3.2 on 2026-12-12 (the fail-open fix): 17 files,
 now 53 deny rules, plus the plan-shape unit tests. Re-measure before relying on it; the commands are given
 so you can.
 
